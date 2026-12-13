@@ -1,10 +1,15 @@
 name: Daily Short
+
 on:
   workflow_dispatch:
   schedule:
     - cron: "17 7 * * *"   # 10:17 по Москве
+
 permissions:
   contents: write
+
+concurrency: short
+
 jobs:
   short:
     runs-on: ubuntu-latest
@@ -23,10 +28,9 @@ jobs:
           python -m piper.download_voices en_US-joe-medium --data-dir voices
       - name: Make and send video
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: \${{ secrets.TELEGRAM_CHAT_ID }}
+          PIXABAY_API_KEY: \${{ secrets.PIXABAY_API_KEY }}
         run: python bot.py
       - name: Save topic history
         run: |
