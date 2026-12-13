@@ -1,0 +1,38 @@
+name: Daily Short
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 7 * * *"   # 10:17 по Москве
+permissions:
+  contents: write
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          pip install piper-tts requests
+          mkdir -p voices
+          python -m piper.download_voices en_US-joe-medium --data-dir voices
+      - name: Make and send video
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+        run: python bot.py
+      - name: Save topic history
+        run: |
+          git config user.name "shortsman-bot"
+          git config user.email "shortsman-bot@users.noreply.github.com"
+          git add history.json
+          git commit -m "history" || exit 0
+          git pull --rebase
+          git push
