@@ -69,24 +69,27 @@ def duration(wav):
 
 
 def find_clip(query, used, out):
-    key = env("PEXELS_API_KEY")
-    for q in (query, "cute cat", "animals"):
-        videos = request("GET", "https://api.pexels.com/videos/search", "Pexels",
-                         headers={"Authorization": key},
-                         params={"query": q, "orientation": "portrait", "per_page": 15},
-                         ).json().get("videos", [])
-        videos = [v for v in videos if v["id"] not in used]
-        random.shuffle(videos)
-        for v in videos:
-            files = [f for f in v["video_files"]
-                     if f.get("file_type") == "video/mp4" and f.get("width") and f.get("height")]
+    key = env("PIXABAY_API_KEY")
+    for q in (query, "cat", "animal"):
+        hits = request("GET", "https://pixabay.com/api/videos/", "Pixabay",
+                       params={"key": key, "q": q[:100], "video_type": "film",
+                               "safesearch": "true", "per_page": 20},
+                       ).json().get("hits", [])
+        hits = [h for h in hits if h["id"] not in used]
+        # берём из самых подходящих, чтобы кадры соответствовали тексту
+        top = hits[:6]
+        random.shuffle(top)
+        for h in top + hits[6:]:
+            files = [f for f in h["videos"].values() if f.get("url") and f.get("width")]
             if not files:
                 continue
-            best = min(files, key=lambda f: abs(f["width"] - W) + abs(f["height"] - H))
-            out.write_bytes(request("GET", best["link"], "скачивание видео").content)
-            used.add(v["id"])
-            return v["url"]
-    sys.exit(f"Pexels не нашёл видео для: {query}")
+            # высота около 1080 и выше, без тяжёлого 4K
+            best = min(files, key=lambda f: abs(f["height"] - 1080) if f["height"] <= f["width"]
+                       else abs(f["height"] - H))
+            out.write_bytes(request("GET", best["url"], "скачивание видео").content)
+            used.add(h["id"])
+            return h["pageURL"]
+    sys.exit(f"Pixabay не нашёл видео для: {query}")
 
 
 def ass_time(t):
@@ -167,13 +170,13 @@ def send(video, data, sources):
             f"{' '.join(data.get('hashtags', []))}\n\nСЦЕНАРИЙ (проверьте факт):\n"
             + " ".join(s["text"] for s in data["scenes"])
             + f"\n\nОсталось сценариев: {data['left']}"
-            + "\n\nИсточники (Pexels):\n" + "\n".join(sources))
+            + "\n\nИсточники (Pixabay):\n" + "\n".join(sources))
     request("POST", f"{base}/sendMessage", "отправка описания",
             data={"chat_id": chat, "text": info[:4000], "disable_web_page_preview": "true"})
 
 
 def main():
-    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "PEXELS_API_KEY"):
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "PIXABAY_API_KEY"):
         env(name)
     WORK.mkdir(exist_ok=True)
     history = load_history()
