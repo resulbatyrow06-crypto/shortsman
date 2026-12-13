@@ -3,9 +3,9 @@ import json, os, random, re, subprocess, sys, time, wave
 from pathlib import Path
 import requests
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
 VOICE = "en_US-joe-medium"          # мужской голос, датасет CC0
 HISTORY = Path("history.json")
+SCRIPTS = Path("scripts.json")
 WORK = Path("work")
 W, H, FPS = 1080, 1920, 30
 
@@ -48,30 +48,13 @@ def load_history():
 
 
 def make_script(history):
-    used = "; ".join(h["topic"] for h in history[-100:]) or "none"
-    prompt = f"""Write an original YouTube Short (25-40 seconds) in English about cats or animals.
-Choose a topic with broad appeal. Do NOT repeat these topics: {used}.
-Rules: first sentence is a strong hook of at most 10 words; one true, well-established fact
-explained; one original joke; 65-90 words in total; vary the structure from video to video.
-Return only JSON:
-{{"topic": "...", "title": "max 80 chars", "description": "...", "hashtags": ["#..."],
-"scenes": [{{"text": "one spoken sentence", "query": "2-3 word stock video search showing it"}}]}}
-Use 5 to 8 scenes."""
-    r = request(
-        "POST",
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-        "Gemini",
-        headers={"x-goog-api-key": env("GEMINI_API_KEY")},
-        json={"contents": [{"parts": [{"text": prompt}]}],
-              "generationConfig": {"responseMimeType": "application/json"}},
-    )
-    try:
-        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-        data = json.loads(text)
-        assert data["topic"] and data["title"] and len(data["scenes"]) >= 3
-        assert all(s["text"].strip() and s["query"].strip() for s in data["scenes"])
-    except (KeyError, IndexError, ValueError, AssertionError, TypeError, AttributeError):
-        sys.exit("Gemini вернул неожиданный ответ. Запустите ещё раз.")
+    """Берёт следующий неиспользованный сценарий из scripts.json (ИИ-сервис не нужен)."""
+    used = {h["topic"] for h in history}
+    left = [s for s in json.loads(SCRIPTS.read_text(encoding="utf-8")) if s["topic"] not in used]
+    if not left:
+        sys.exit("Сценарии закончились. Добавьте новые в scripts.json.")
+    data = left[0]
+    data["left"] = len(left) - 1
     return data
 
 
@@ -183,13 +166,14 @@ def send(video, data, sources):
     info = (f"ЗАГОЛОВОК:\n{data['title']}\n\nОПИСАНИЕ:\n{data.get('description', '')}\n\n"
             f"{' '.join(data.get('hashtags', []))}\n\nСЦЕНАРИЙ (проверьте факт):\n"
             + " ".join(s["text"] for s in data["scenes"])
+            + f"\n\nОсталось сценариев: {data['left']}"
             + "\n\nИсточники (Pexels):\n" + "\n".join(sources))
     request("POST", f"{base}/sendMessage", "отправка описания",
             data={"chat_id": chat, "text": info[:4000], "disable_web_page_preview": "true"})
 
 
 def main():
-    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GEMINI_API_KEY", "PEXELS_API_KEY"):
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "PEXELS_API_KEY"):
         env(name)
     WORK.mkdir(exist_ok=True)
     history = load_history()
@@ -197,7 +181,7 @@ def main():
     video, sources = render(data["scenes"])
     send(video, data, sources)
     history.append({"topic": data["topic"], "title": data["title"]})
-    HISTORY.write_text(json.dumps(history[-300:], ensure_ascii=False, indent=1))
+    HISTORY.write_text(json.dumps(history, ensure_ascii=False, indent=1))
     print("Готово: видео отправлено в Telegram.")
 
 
